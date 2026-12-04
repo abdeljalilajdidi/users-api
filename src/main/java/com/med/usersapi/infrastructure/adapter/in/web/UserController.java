@@ -1,8 +1,13 @@
 package com.med.usersapi.infrastructure.adapter.in.web;
 
+import com.med.usersapi.application.dto.ImportReport;
 import com.med.usersapi.application.port.in.GenerateUsersUseCase;
 import com.med.usersapi.application.port.in.GetProfileUseCase;
+import com.med.usersapi.application.port.in.ImportUsersUseCase;
+import com.med.usersapi.domain.exception.InvalidRequestException;
+import com.med.usersapi.domain.model.User;
 import com.med.usersapi.infrastructure.adapter.in.web.dto.ErrorResponse;
+import com.med.usersapi.infrastructure.adapter.in.web.dto.ImportResponse;
 import com.med.usersapi.infrastructure.adapter.in.web.dto.ProfileResponse;
 import com.med.usersapi.infrastructure.adapter.in.web.dto.UserFileDto;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,24 +25,38 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/users")
-@Tag(name = "Utilisateurs", description = "Génération et consultation des profils")
+@Tag(name = "Utilisateurs", description = "Génération, import et consultation des profils")
 public class UserController {
 
-    private final GenerateUsersUseCase generateUsers;
-    private final GetProfileUseCase getProfile;
+    private static final TypeReference<List<UserFileDto>> USER_LIST = new TypeReference<>() { };
 
-    public UserController(GenerateUsersUseCase generateUsers,
-                          GetProfileUseCase getProfile) {
+    private final GenerateUsersUseCase generateUsers;
+    private final ImportUsersUseCase importUsers;
+    private final GetProfileUseCase getProfile;
+    private final ObjectMapper objectMapper;
+
+    public UserController(GenerateUsersUseCase generateUsers, ImportUsersUseCase importUsers,
+                          GetProfileUseCase getProfile, ObjectMapper objectMapper) {
         this.generateUsers = generateUsers;
+        this.importUsers = importUsers;
         this.getProfile = getProfile;
+        this.objectMapper = objectMapper;
     }
 
     @Operation(summary = "Générer un fichier JSON d'utilisateurs",
@@ -59,6 +78,24 @@ public class UserController {
                 .body(users);
     }
 
+    @Operation(summary = "Importer un fichier JSON d'utilisateurs",
+            description = "Importe le fichier généré par /generate. Les doublons (email ou username) sont ignorés "
+                    + "et les mots de passe sont encodés en BCrypt.")
+    @ApiResponse(responseCode = "200", description = "Bilan de l'import")
+    @ApiResponse(responseCode = "400", description = "Fichier absent ou JSON invalide",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @PostMapping(value = "/batch", consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ImportResponse batch(
+            @Parameter(description = "Fichier JSON généré par /api/users/generate")
+            @RequestPart("file") MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new InvalidRequestException("Le fichier est vide");
+        }
+        List<User> users = readUsers(file).stream().map(UserWebMapper::toDomain).toList();
+        ImportReport report = importUsers.importUsers(users);
+        return new ImportResponse(report.total(), report.imported(), report.notImported());
+    }
 
     @Operation(summary = "Consulter mon profil", security = @SecurityRequirement(name = "bearerAuth"))
     @ApiResponse(responseCode = "200", description = "Profil de l'utilisateur connecté")
@@ -85,4 +122,11 @@ public class UserController {
         return UserWebMapper.toProfile(getProfile.getProfile(authentication.getName(), username));
     }
 
+    private List<UserFileDto> readUsers(MultipartFile file) {
+        try (InputStream in = file.getInputStream()) {
+            return objectMapper.readValue(in, USER_LIST);
+        } catch (JacksonException | IOException e) {
+            throw new InvalidRequestException("Le fichier doit contenir un tableau JSON d'utilisateurs valide");
+        }
+    }
 }
