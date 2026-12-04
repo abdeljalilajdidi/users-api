@@ -6,6 +6,8 @@ import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +21,8 @@ import java.util.Optional;
 @Component
 public class JwtTokenAdapter implements TokenProviderPort {
 
+    private static final Logger log = LoggerFactory.getLogger(JwtTokenAdapter.class);
+
     private final SecretKey key;
     private final Duration validity;
 
@@ -31,6 +35,7 @@ public class JwtTokenAdapter implements TokenProviderPort {
     @Override
     public String generateToken(User user) {
         Instant now = Instant.now();
+        log.debug("Génération d'un JWT pour {} (validité {} min)", user.email(), validity.toMinutes());
         return Jwts.builder()
                 .subject(user.email())
                 .claim("email", user.email())
@@ -51,6 +56,7 @@ public class JwtTokenAdapter implements TokenProviderPort {
                     .get("email", String.class);
             return Optional.ofNullable(email);
         } catch (JwtException | IllegalArgumentException e) {
+            log.debug("JWT rejeté : {}", e.getMessage());
             return Optional.empty();
         }
     }

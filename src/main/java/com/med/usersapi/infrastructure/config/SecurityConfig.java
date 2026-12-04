@@ -3,6 +3,8 @@ package com.med.usersapi.infrastructure.config;
 import com.med.usersapi.application.port.out.TokenProviderPort;
 import com.med.usersapi.application.port.out.UserRepositoryPort;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -21,6 +23,8 @@ import java.time.Instant;
 @Configuration
 public class SecurityConfig {
 
+    private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, TokenProviderPort tokenProvider,
                                             UserRepositoryPort repository) throws Exception {
@@ -38,10 +42,15 @@ public class SecurityConfig {
                                 "/h2-console/**", "/error").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
-                        .authenticationEntryPoint((req, res, ex) -> writeError(res, 401, "Unauthorized",
-                                "Authentification requise : jeton JWT absent, invalide ou expiré", req.getRequestURI()))
-                        .accessDeniedHandler((req, res, ex) -> writeError(res, 403, "Forbidden",
-                                "Accès refusé", req.getRequestURI())))
+                        .authenticationEntryPoint((req, res, ex) -> {
+                            log.warn("Accès non authentifié refusé : {} {}", req.getMethod(), req.getRequestURI());
+                            writeError(res, 401, "Unauthorized",
+                                    "Authentification requise : jeton JWT absent, invalide ou expiré", req.getRequestURI());
+                        })
+                        .accessDeniedHandler((req, res, ex) -> {
+                            log.warn("Accès interdit : {} {}", req.getMethod(), req.getRequestURI());
+                            writeError(res, 403, "Forbidden", "Accès refusé", req.getRequestURI());
+                        }))
                 .addFilterBefore(new JwtAuthenticationFilter(tokenProvider, repository),
                         UsernamePasswordAuthenticationFilter.class);
         return http.build();

@@ -6,6 +6,8 @@ import com.med.usersapi.domain.exception.ProfileAccessDeniedException;
 import com.med.usersapi.domain.exception.UserNotFoundException;
 import com.med.usersapi.infrastructure.adapter.in.web.dto.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -22,6 +24,8 @@ import java.time.Instant;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<ErrorResponse> invalidCredentials(InvalidCredentialsException e, HttpServletRequest req) {
@@ -40,6 +44,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(InvalidRequestException.class)
     public ResponseEntity<ErrorResponse> invalidRequest(InvalidRequestException e, HttpServletRequest req) {
+        logClientError(HttpStatus.BAD_REQUEST, e.getMessage(), req);
         return error(HttpStatus.BAD_REQUEST, e.getMessage(), req);
     }
 
@@ -49,6 +54,7 @@ public class GlobalExceptionHandler {
                 .map(f -> f.getField() + " : " + f.getDefaultMessage())
                 .reduce((a, b) -> a + ", " + b)
                 .orElse("Requête invalide");
+        logClientError(HttpStatus.BAD_REQUEST, message, req);
         return error(HttpStatus.BAD_REQUEST, message, req);
     }
 
@@ -56,10 +62,28 @@ public class GlobalExceptionHandler {
             MethodArgumentTypeMismatchException.class, HttpMessageNotReadableException.class,
             MultipartException.class})
     public ResponseEntity<ErrorResponse> badRequest(Exception e, HttpServletRequest req) {
+        logClientError(HttpStatus.BAD_REQUEST, e.getMessage(), req);
         if (e instanceof MaxUploadSizeExceededException) {
             return error(HttpStatus.CONTENT_TOO_LARGE, "Fichier trop volumineux", req);
         }
         return error(HttpStatus.BAD_REQUEST, "Requête invalide : " + e.getMessage(), req);
+    }
+
+    /** Toute erreur non prévue : trace complète dans les logs, message générique pour le client. */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> unexpected(Exception e, HttpServletRequest req) {
+        // Exceptions Spring MVC portant leur propre statut (404 ressource inconnue, 405, 415...)
+        if (e instanceof org.springframework.web.ErrorResponse springError) {
+            HttpStatus status = HttpStatus.valueOf(springError.getStatusCode().value());
+            logClientError(status, e.getMessage(), req);
+            return error(status, e.getMessage(), req);
+        }
+        log.error("Erreur inattendue sur {} {}", req.getMethod(), req.getRequestURI(), e);
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "Erreur interne du serveur", req);
+    }
+
+    private static void logClientError(HttpStatus status, String message, HttpServletRequest req) {
+        log.warn("{} {} -> {} : {}", req.getMethod(), req.getRequestURI(), status.value(), message);
     }
 
     private static ResponseEntity<ErrorResponse> error(HttpStatus status, String message, HttpServletRequest req) {

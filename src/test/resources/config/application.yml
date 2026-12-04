@@ -1,0 +1,4 @@
+# Surcharge pour les tests : le fichier de logs est écrit dans target/ (pas dans le projet)
+logging:
+  file:
+    name: target/test-logs/users-api.log

@@ -21,6 +21,22 @@ spring:
       max-file-size: 20MB
       max-request-size: 20MB
 
+logging:
+  # Fichier de logs (créé automatiquement), rotation à 10 Mo, 7 fichiers conservés
+  file:
+    name: logs/users-api.log
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 7
+  # Identifiant de requête et utilisateur ajoutés à chaque ligne de log
+  pattern:
+    level: "%5p [req=%X{requestId:-} user=%X{user:-}]"
+  level:
+    root: INFO
+    com.med.usersapi: INFO        # passer à DEBUG pour le détail (lignes importées, JWT rejetés...)
+    ACCESS: INFO                  # journal d'accès HTTP
+
 app:
   jwt:
     # Clé HMAC-SHA256 encodée en Base64 (valeur par défaut pour démarrer sans configuration ;
